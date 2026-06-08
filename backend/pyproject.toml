@@ -1,0 +1,29 @@
+[project]
+name = "api"
+version = "0.0.1"
+description = "BVARI interview API"
+dependencies = [
+    "flask",
+]
+
+[dependency-groups]
+dev = [
+    "black",
+    "pytest",
+    "coverage",
+    "basedpyright",
+]
+
+[build-system]
+requires = ["flit_core<4"]
+build-backend = "flit_core.buildapi"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.coverage.run]
+branch = true
+source = ["flaskr"]
+
+[tool.pyright]
+
