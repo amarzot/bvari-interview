@@ -1,5 +1,5 @@
 import { Suspense, use } from 'react';
-import { data, LoaderFunctionArgs, useLoaderData } from "react-router";
+import { LoaderFunctionArgs, useLoaderData } from "react-router";
 import { API } from "./api";
 import { Patient } from './lib/patient';
 import { NotFound } from './NotFound';
@@ -28,7 +28,7 @@ const GenesList = ({ genes }: GenesListProps) => {
     );
 }
 
-type DiagnosesListProps = { diagnoses: string[] };
+type DiagnosesListProps = { diagnoses: Patient["diagnoses"] };
 const DiagnosesList = ({ diagnoses }: DiagnosesListProps) => {
     if (diagnoses.length === 0)
         return "No Diagnoses"
@@ -36,7 +36,7 @@ const DiagnosesList = ({ diagnoses }: DiagnosesListProps) => {
     return (
         <ul>
             {diagnoses.map((diagnosis, i) =>
-                <li key={i}>{diagnosis}</li>
+                <li key={i}>{diagnosis.diagnosis}</li>
             )}
         </ul>
     );
@@ -52,7 +52,7 @@ const PatientDetails = ({ patientP }: PatientDetailsProps) => {
         first_name,
         last_name,
         gender,
-        patient_id,
+        id,
 
         street_address,
         city,
@@ -75,7 +75,7 @@ const PatientDetails = ({ patientP }: PatientDetailsProps) => {
                 <div>
                     <div className="text-xl font-bold">{first_name} {last_name}</div>
                     <div>Gender: {gender}</div>
-                    <div className="flex gap-1">ID:<div>{patient_id}</div></div>
+                    <div className="flex gap-1">ID:<div>{id}</div></div>
                 </div>
             </div>
             <article className="prose">

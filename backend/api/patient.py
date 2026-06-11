@@ -1,138 +1,132 @@
-from dataclasses import dataclass
-import json
-from flask import (
-    Blueprint,
-    request,
-    abort,
-)
-from werkzeug.datastructures import MultiDict
+from typing import override
+from dataclasses import dataclass, field
 
-from api.db import get_db
+from flask import Blueprint, request
+from marshmallow import Schema, ValidationError, post_load
+from sqlalchemy import and_, or_, select, true, false
+from marshmallow.fields import Field, List
+from marshmallow_sqlalchemy import SQLAlchemyAutoSchema
+from marshmallow_sqlalchemy.fields import Nested
+from sqlalchemy.orm import selectinload
+
+from api.database import db
+from api.models import Diagnosis, Gene, Patient
 
 bp = Blueprint("patient", __name__, url_prefix="/patient")
 
-PATIENT_INDEX_SQL = """
-SELECT 
-    details.patient_id, first_name, last_name, gender, street_address, city, state,
-    zip_code, phone, json_group_array(gene) genes, json_group_array(diagnosis) diagnoses
-FROM details
-JOIN gene ON gene.patient_id = details.patient_id
-JOIN diagnosis ON diagnosis.patient_id = details.patient_id
-GROUP BY details.id
-"""
+
+class DiagnosisSchema(SQLAlchemyAutoSchema):
+    class Meta:
+        model = Diagnosis
 
 
-def bindings(num: int):
-    return ",".join("?" * num)
+class PatientGeneField(Field):
+    @override
+    def _serialize(self, value, attr, obj, **k):
+        if value is None:
+            return ""
+        return value.gene
 
 
-def parse_db_patient(db_patient: dict[str, str]):
-    db_patient["genes"] = json.loads(db_patient["genes"])
-    db_patient["diagnoses"] = json.loads(db_patient["diagnoses"])
-    return db_patient
+class PatientSchema(SQLAlchemyAutoSchema):
+    class Meta:
+        model = Patient
+
+    genes = List(PatientGeneField())
+    diagnoses = Nested(DiagnosisSchema, many=True, exclude=("id",))
+
+
+patient_schema = PatientSchema()
+patients_schema = PatientSchema(many=True)
+
+
+class SpaceDelimitedString(Field[list[str]]):
+    @override
+    def _deserialize(self, value, attr, data, **kwargs):
+        try:
+            return value.split(" ") if value else []
+        except Exception as error:
+            raise ValidationError("Value must be a string") from error
 
 
 @dataclass
-class PatientIndexFilter:
-    first_name: list[str]
-    last_name: list[str]
-    state: list[str]
-    genes: list[str]
-    diagnoses: list[str]
+class PatientIndexParams:
+    first_name: list[str] = field(default_factory=list)
+    last_name: list[str] = field(default_factory=list)
+    state: list[str] = field(default_factory=list)
+    diagnosis: list[str] = field(default_factory=list)
+    stage: list[str] = field(default_factory=list)
+    gene: list[str] = field(default_factory=list)
 
-    @classmethod
-    def from_args(cls, args: MultiDict[str, str]):
-        def from_name(name: str) -> list[str]:
-            arg = args.get(name)
-            if not arg:
-                return []
-            return arg.split(" ")
 
-        return cls(
-            first_name=from_name("first_name"),
-            last_name=from_name("last_name"),
-            state=from_name("state"),
-            diagnoses=from_name("diagnosis"),
-            genes=from_name("gene"),
-        )
+class PatientIndexParamsSchema(Schema):
+    first_name = SpaceDelimitedString()
+    last_name = SpaceDelimitedString()
+    state = SpaceDelimitedString()
+    diagnosis = SpaceDelimitedString()
+    stage = SpaceDelimitedString()
+    gene = SpaceDelimitedString()
 
-    def to_sql(self):
-        exprs: list[str] = []
-        values: list[str] = []
+    @post_load
+    def make_params(self, data, **_):
+        return PatientIndexParams(**data)
 
-        if self.first_name:
-            expr = " OR ".join(
-                ("(first_name LIKE ('%' || ? || '%'))",) * len(self.first_name)
-            )
-            exprs.append(f"({expr})")
-            values.extend(self.first_name)
 
-        if self.last_name:
-            expr = " OR ".join(
-                ("(last_name LIKE ('%' || ? || '%'))",) * len(self.last_name)
-            )
-            exprs.append(f"({expr})")
-            values.extend(self.last_name)
-
-        if self.state:
-            exprs.append(f"(state IN ({bindings(len(self.state))}))")
-            values.extend(self.state)
-
-        if self.genes:
-            expr = " OR ".join(
-                (
-                    f"(EXISTS (SELECT 1 FROM json_each(genes) WHERE value LIKE ('%' || ? || '%')))",
-                )
-                * len(self.genes)
-            )
-            exprs.append(f"({expr})")
-            values.extend(self.genes)
-
-        if self.diagnoses:
-            expr = " OR ".join(
-                (
-                    f"(EXISTS (SELECT 1 FROM json_each(diagnoses) WHERE value LIKE ('%' || ? || '%')))",
-                )
-                * len(self.diagnoses)
-            )
-            exprs.append(f"({expr})")
-            values.extend(self.diagnoses)
-
-        if exprs:
-            clause = f"WHERE {" AND ".join(exprs)}"
-        else:
-            clause = ""
-
-        return clause, values
+patient_index_params_schema = PatientIndexParamsSchema()
 
 
 @bp.get("/")
 def index():
-    db = get_db()
-    filter = PatientIndexFilter.from_args(request.args)
-    where_clause, values = filter.to_sql()
+    params: PatientIndexParams = patient_index_params_schema.load(request.args)
 
-    sql = f"""
-    WITH patients AS ({PATIENT_INDEX_SQL})
-    SELECT * from patients
-    {where_clause}
-    """
+    gene_condition = (
+        Patient.genes.any(or_(false(), *(Gene.gene.contains(x) for x in params.gene)))
+        if params.gene
+        else true()
+    )
 
-    patients = db.execute(sql, values).fetchall()
-    return [parse_db_patient(p) for p in patients]
+    diagnosis_condition = (
+        or_(*(f(x) for x in xs))
+        for f, xs in (
+            (Diagnosis.diagnosis.contains, params.diagnosis),
+            (Diagnosis.stage.contains, params.stage),
+        )
+        if xs
+    )
+
+    patient_condition = (
+        or_(*(f(x) for x in xs))
+        for f, xs in (
+            (Patient.first_name.contains, params.first_name),
+            (Patient.last_name.contains, params.last_name),
+            (Patient.state.contains, params.state),
+        )
+        if xs
+    )
+
+    filter = and_(
+        *patient_condition,
+        gene_condition,
+        Patient.diagnoses.any(and_(true(), *diagnosis_condition))
+    )
+
+    query = (
+        select(Patient)
+        .options(selectinload(Patient.diagnoses), selectinload(Patient.genes))
+        .filter(filter)
+        .order_by(Patient.id)
+    )
+    patients = db.session.scalars(query).unique().all()
+    return patients_schema.dump(patients)
 
 
-PATIENT_GET_SQL = f"""
-WITH patients AS ({PATIENT_INDEX_SQL})
-SELECT * from patients
-WHERE patients.patient_id = ?
-"""
-
-
-@bp.get("/<patient_id>/")
-def get(patient_id: str):
-    db = get_db()
-    patient = db.execute(PATIENT_GET_SQL, (patient_id,)).fetchone()
+@bp.get("/<id>/")
+def get(id: str):
+    patient = db.session.scalar(
+        select(Patient)
+        .options(selectinload(Patient.diagnoses), selectinload(Patient.genes))
+        .filter_by(id=id)
+    )
     if patient is None:
-        abort(404, f"patient with patient_id {patient_id} does not exist")
-    return parse_db_patient(patient)
+        return dict(error="no patient found"), 404
+    return patient_schema.dump(patient)

@@ -7,8 +7,8 @@ Flask API for BVARI interview
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate
-pip install .
-flask --app api init-db
-flask --app api seed-db
-flask --app api run
+pip install -e --group dev .
+flask db init
+flask seed-db
+flask run
 ```

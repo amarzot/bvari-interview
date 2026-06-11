@@ -3,42 +3,50 @@ export class ValidationError extends Error {
         super(message);
         this.name = "ValidationError";
     }
+
+    static from_object(expectedType: string, o: unknown) {
+        return new ValidationError(`${JSON.stringify(o)} is not of type ${expectedType}`);
+    }
 }
 
-type ValidationFn<T = any> = (a: unknown) => a is T;
+type ValidationFn<T> = (a: unknown) => a is T;
 
-const TO = (o: unknown) => typeof o
+export const isNumber = (o: unknown): o is number => {
+    if (typeof o !== "number")
+        throw ValidationError.from_object("number", o);
+    return true
+}
+export const isString = (o: unknown): o is string => {
+    if (typeof o !== "string")
+        throw ValidationError.from_object("string", o);
+    return true
+}
 
-const validType = <T>(t: ReturnType<typeof TO>) => (obj: unknown): obj is T => typeof (obj) === t
+export const isArray = <T>(itemValid: ValidationFn<T>) => (obj: unknown): obj is T[] => {
+    if (!Array.isArray(obj))
+        throw ValidationError.from_object("array", obj);
+    return obj.every(itemValid);
+}
 
-export const isBoolean = validType<boolean>("boolean")
-export const isBigint = validType<bigint>("bigint")
-export const isFunction = validType<Function>("function")
-export const isNumber = validType<number>("number")
-export const isObject = validType<object>("object")
-export const isString = validType<string>("string")
-export const isSymbol = validType<symbol>("symbol")
-export const isUndefined = validType<undefined>("undefined")
-export const isArray = Array.isArray
+export type Schema<T> = T extends object
+    ? { [K in keyof T]: ValidationFn<T[K]> }
+    : never;
 
-export const isArrayOf = <T>(itemValid: ValidationFn<T>) => (obj: unknown) =>
-    isArray(obj) && obj.every(itemValid)
+export type Validates<F> = F extends ValidationFn<infer T> ? T : never;
 
+export const isObj = <Schema extends Record<string, ValidationFn<unknown>>>(
+    schema: Schema
+): ValidationFn<{
+    [key in keyof Schema]: Validates<Schema[key]>
+}> => (object: unknown): object is { [key in keyof Schema]: Validates<Schema[key]> } => {
+    if (typeof object !== "object" || object === null)
+        throw ValidationError.from_object("object", object);
 
-export type Schema<
-    T extends Record<string, any> = any
-> = Record<keyof T, ValidationFn>
-
-type SchemaObject<S> = S extends Schema<infer T> ? T : never;
-
-export const isValid =
-    <S extends Schema>(schema: S) =>
-        (object: any): object is SchemaObject<S> =>
-            Object.keys(schema).every(key => schema[key](object[key]))
-
-export const readArray = (obj: unknown) => {
-    if (!isArray(obj))
-        throw new ValidationError("expected array")
-
-    return obj
+    const keys = Object.keys(schema);
+    return keys.every((key) => {
+        const fn = schema[key];
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const val = (object as any)[key];
+        return fn(val)
+    })
 }

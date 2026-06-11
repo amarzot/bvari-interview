@@ -4,14 +4,18 @@ version = "0.0.1"
 description = "BVARI interview API"
 dependencies = [
     "flask",
+    "Flask-SQLAlchemy",
+    "marshmallow-sqlalchemy",
+    "Flask-Migrate"
 ]
 
 [dependency-groups]
 dev = [
+    "python-dotenv",
     "black",
     "pytest",
     "coverage",
-    "basedpyright",
+    "pyright",
 ]
 
 [build-system]
@@ -24,6 +28,3 @@ testpaths = ["tests"]
 [tool.coverage.run]
 branch = true
 source = ["flaskr"]
-
-[tool.pyright]
-

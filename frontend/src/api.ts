@@ -1,5 +1,5 @@
-import { readArray } from "./lib/validate";
-import { Patient, readPatient } from "./lib/patient";
+import { isPatient, Patient, readPatient } from "./lib/patient";
+import { isArray, ValidationError } from "./lib/validate";
 
 type EndpointOptions = {
     fetchOptions: RequestInit;
@@ -11,6 +11,7 @@ type GetPatientArgs = {
     state?: string | null,
     diagnosis?: string | null,
     gene?: string | null,
+    stage?: string | null,
 }
 
 const toPatientParamsArray = (args: GetPatientArgs) => {
@@ -31,7 +32,17 @@ const toPatientParamsArray = (args: GetPatientArgs) => {
     if (args.gene)
         params.push(["gene", args.gene])
 
+    if (args.stage)
+        params.push(["stage", args.stage])
+
     return params
+}
+const isPatientArray = isArray(isPatient);
+
+export const readPatients = (o: unknown) => {
+    if (!isPatientArray(o))
+        throw ValidationError.from_object("Patient array", o);
+    return o;
 }
 
 export const API = {
@@ -40,10 +51,10 @@ export const API = {
         const qs = new URLSearchParams(params).toString()
         const res = await fetch("/api/patient/?" + qs, opts?.fetchOptions)
         const json = await res.json()
-        return readArray(json).map(readPatient)
+        return readPatients(json);
     },
 
-    async getPatient(patientId: Patient["patient_id"], opts?: EndpointOptions) {
+    async getPatient(patientId: Patient["id"], opts?: EndpointOptions) {
         const res = await fetch(`/api/patient/${patientId}/`, opts?.fetchOptions)
         if (res.status === 404)
             return null;

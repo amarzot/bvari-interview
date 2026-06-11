@@ -1,21 +1,10 @@
-import { isArrayOf, isString, isValid, Schema, ValidationError } from "./validate";
+import { isArray, isString, isObj, ValidationError, Validates } from "./validate";
 
-export interface Patient {
-    patient_id: string
-    first_name: string
-    last_name: string
-    gender: string
-    phone: string
-    street_address: string
-    city: string
-    state: string
-    zip_code: string
-    genes: string[]
-    diagnoses: string[]
-};
 
-const PatientSchema: Schema<Patient> = {
-    patient_id: isString,
+export const isNullableString = (o: unknown) => o === null || isString(o);
+
+export const isPatient = isObj({
+    id: isString,
     first_name: isString,
     last_name: isString,
     gender: isString,
@@ -24,13 +13,19 @@ const PatientSchema: Schema<Patient> = {
     city: isString,
     state: isString,
     zip_code: isString,
-    genes: isArrayOf(isString),
-    diagnoses: isArrayOf(isString),
-}
+    genes: isArray(isString),
+    diagnoses: isArray(
+        isObj({
+            diagnosis: isString,
+            stage: isNullableString,
+        })
+    ),
+});
 
-export const isPatient = isValid(PatientSchema)
+export type Patient = Validates<typeof isPatient>;
+
 export const readPatient = (o: unknown) => {
     if (!isPatient(o))
-        throw new ValidationError("Invalid Patient");
+        throw ValidationError.from_object("Patient", o);
     return o;
 }

@@ -29,6 +29,7 @@ export const patientsLoader = async ({ request }: LoaderFunctionArgs) => {
             state: sp.get("state"),
             diagnosis: sp.get("diagnosis"),
             gene: sp.get("gene"),
+            stage: sp.get("stage"),
         })
     };
 }
@@ -39,8 +40,13 @@ const renderPatientCell = (patient: Patient, column: (typeof COLUMNS)[number]) =
             return patient.city
         case "Diagnoses":
             return (
-                <div className="flex">
-                    {patient.diagnoses.join(', ')}
+                <div className="flex flex-col">
+                    {!patient.diagnoses.length
+                        ? "-"
+                        : patient.diagnoses.map(
+                            (diagnosis) => <div>{diagnosis.diagnosis}{diagnosis.stage && `: ${diagnosis.stage}`}</div>
+                        )
+                    }
                 </div>
             );
         case "First Name":
@@ -50,17 +56,17 @@ const renderPatientCell = (patient: Patient, column: (typeof COLUMNS)[number]) =
         case "Genes":
             return (
                 <div className="flex">
-                    {patient.genes.join(', ')}
+                    {patient.genes.length ? patient.genes.join(', ') : "-"}
                 </div>
             );
         case "Last Name":
             return patient.last_name
         case "Patient ID":
             return (
-                <NavLink to={`/${patient.patient_id}`}
+                <NavLink to={`/${patient.id}`}
                     className="link link-primary"
                 >
-                    {patient.patient_id}
+                    {patient.id}
                 </NavLink>
             );
         case "Phone":
@@ -118,6 +124,12 @@ const PatientsFilters = () => {
                     defaultValue={searchParams.get("diagnosis") || undefined}
                 />
                 <input
+                    placeholder="Stage"
+                    name="stage"
+                    className="input"
+                    defaultValue={searchParams.get("stage") || undefined}
+                />
+                <input
                     placeholder="Gene"
                     name="gene"
                     className="input"
@@ -147,7 +159,7 @@ const PatientsTableBody = ({ patientsP }: PatientsTableBodyProps) => {
                 </tr>
                 :
                 patients.map(patient =>
-                    <tr key={patient.patient_id}>
+                    <tr key={patient.id}>
                         {COLUMNS.map(column =>
                             <td key={column}>
                                 {renderPatientCell(patient, column)}

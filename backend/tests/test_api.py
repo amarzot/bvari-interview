@@ -11,7 +11,7 @@ def test_patient_list(client: FlaskClient):
         assert type(item) == dict
         assert item.keys() == set(
             (
-                "patient_id",
+                "id",
                 "first_name",
                 "last_name",
                 "gender",
